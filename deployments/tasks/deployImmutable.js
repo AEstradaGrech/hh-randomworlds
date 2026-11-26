@@ -222,6 +222,12 @@ if(!IPFS_GW ){
     await sleep(1000);
     console.log(`awaited ${seconds + 1} seconds...`);
   }
+  summary = {
+    ...summary,
+    factoryAddress: factoryDeployment.contractAddress,
+    contractOwner: signers[0]
+  }
+  fs.outputJSONSync(path.join(deploymentsRoot, 'collections', `${summary.contractType}-v${summary.version}-${summary.deployment}-${summary.network}-summary.json`), summary);
   console.log('-- after sleep --');
   let deployedCollections = await factory.getCatalogue();
   console.log('deployedCatalogue', deployedCollections);
@@ -296,37 +302,6 @@ if(!IPFS_GW ){
           deploymentStatus
         }
         console.log('-- retrieving updated contract data --', contractSummary);
-        // if(contractSummary.modelsCid && contractSummary.metaCid){
-        //   deploymentStatus.ipfsDataSet = true;
-        //   console.log(`-- model / meta CIDs: ${contractSummary.modelsCid} / ${contractSummary.metaCid}`);
-        //   await collection.enableERC20("KAKA", KAKA_ADDRESS, 100, 3);
-        //   console.log("-- enabling KAKA token --")
-        //   await sleep(1000);
-        //   let kakaInfo = await collection.paymentTokens("KAKA");
-        //   if(kakaInfo.tokenContract !== KAKA_ADDRESS){
-        //     console.log('-- An error has occured while enabling the KAKA token');
-        //     return;
-        //   }
-        //   deploymentStatus.enabledTokens.push("KAKA");
-        //   console.log(`-- Enabling CRAP coin -- `);
-        //   await collection.enableERC20("CRAP", CRAP_ADDRESS, 1000, 18);
-        //   await sleep(1000);
-        //   let crapInfo = await collection.paymentTokens("CRAP");
-        //   if(crapInfo.tokenContract !== CRAP_ADDRESS){
-        //     console.log('-- An error has occured while enabling the CRAP token');
-        //     return;
-        //   }
-        //   deploymentStatus.enabledTokens.push("CRAP");
-        //   console.log('-- deployed contract address. happy path --', summary.contractAddress);  
-        //   summary = {
-        //     ...summary,
-        //     deploymentStatus
-        //   }
-        //   fs.outputJSONSync(path.join(__dirname, 'deployments', 'collections', `${summary.contractType}-v${summary.version}-${summary.deployment}-${summary.network}-summary.json`), summary);
-        //   console.log("-- Todo OK --");
-        //   return;
-        // }
-        // else console.log('ERROR :: Invalid IPFS data stored in contract');
       }
       else console.log('ERROR :: No NFT metadata found in summary')
     }
@@ -338,7 +313,7 @@ if(!IPFS_GW ){
       }
     }
   }
-  else console.log('An error has occured with the deployed contract. No deployed collection data found.')
+  else console.log('An error has occured with the deployed contract. No deployed collection data found.');
 
   console.log('-- deployed collection summary with metadata | token enabling problems --', summary);
   fs.outputJSONSync(path.join(deploymentsRoot, 'collections', `${summary.contractType}-v${summary.version}-${summary.deployment}-${summary.network}-summary.json`), summary);

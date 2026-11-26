@@ -48,6 +48,9 @@ contract ImmutableCharacters is LockableCharacter {
     }
 
     /// @notice Buy a credit by burning WORDS; (deadline,v,r,s) is the ERC-2612 permit.
+    /// @dev permit (EIP-2612) replaces the approve transaction with an approve signature. You sign a message off-chain — no gas, MetaMask shows a "signature request," not a transaction — 
+    /// @dev that says "I authorize collection to spend cost of my WORDS, until deadline." That signature is cryptographic proof of your authorization
+    /// @dev signature = r (32 bytes) + s (32 bytes) + v (1 byte) --> r and s are the two numbers the signature math produces. v is the "recovery id" (27 or 28) that tells the EVM which of two possible keys created the signature.
     function wordsPurchase(uint256 deadline, uint8 v, bytes32 r, bytes32 s) external {
         if (!isAvailable) revert SoldOut();
         uint256 cost = wordsPrice(weiMintPrice);

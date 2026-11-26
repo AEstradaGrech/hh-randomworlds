@@ -278,11 +278,11 @@ function getOpenSeaTrait(name, value, display = undefined, ceiling = undefined){
 
 function populateCharNFTMetadata(name, description, CID, fileName, rarity, profile = undefined) {
   let encrypted_profile = '';
-  let attributtes = [];
+  let attributes = [];
   if(profile){
     encrypted_profile = cryptoJsEncrypt(JSON.stringify(profile));
-    attributtes.push(getOpenSeaTrait('Rarity', rarity, 'boost_percentage', 4))
-    attributtes.push(getOpenSeaTrait('Generation', 1, 'number', 5)) //TODO: for breeding purposes (merge characters into new one merging ambiences and moods)
+    attributes.push(getOpenSeaTrait('Rarity', rarity, 'boost_percentage', 4))
+    attributes.push(getOpenSeaTrait('Generation', 1, 'number', 5)) //TODO: for breeding purposes (merge characters into new one merging ambiences and moods)
     //TODO: v2: Health - Recovery rate & stakeToRecover
     // GameOver | Uncertain -= staminaDecrease. staminaDecrease es fijo y depende de rarity
     // si Stam = 0 --> stake = recover. stam += staminaIncrease * T (contract function param?). staminaIncrease es fijo y depende de rarity
@@ -296,19 +296,19 @@ function populateCharNFTMetadata(name, description, CID, fileName, rarity, profi
     // Empezar una quest es una Tx. Si mapping[wallet-tokenId] = 'ONGOING' no puedes jugar mas. mapping solo resetea wallet/char onSubmit
     if(profile.ambiences){
       console.log(`-- adding OpenSea type ambience traits for ${name} --\n`, profile.ambiences);
-      profile.ambiences.forEach(trait => attributtes.push(getOpenSeaTrait('Ambience', trait)));
+      profile.ambiences.forEach(trait => attributes.push(getOpenSeaTrait('Ambience', trait)));
     }
     if(profile.moods){
       console.log(`-- adding OpenSea type mood traits for ${name} --\n`, profile.moods);
-      profile.moods.forEach(trait => attributtes.push(getOpenSeaTrait('Mood', trait)));
+      profile.moods.forEach(trait => attributes.push(getOpenSeaTrait('Mood', trait)));
     }
   }
   return {
       name,
       description,
       image: `ipfs://${CID}/${fileName}`,
-      external_url: `${IPFS_GW}/${CID}/${fileName}`,
-      attributtes: attributtes,
+      //external_url: `${IPFS_GW}/${CID}/${fileName}`,
+      attributes: attributes,
       encrypted_profile,
   };
 }

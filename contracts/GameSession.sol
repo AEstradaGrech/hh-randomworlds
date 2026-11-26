@@ -46,6 +46,7 @@ contract GameSession is Ownable2Step, ReentrancyGuard {
     IWords  public wordsToken;         // address(0) = WORDS disabled
     address public gameSigner;
     uint256 public entryFee            = 0.01 ether;
+    uint256 public recoveryFee         = 0.02 ether;
     uint256 public wordsReward         = 1 ether;
     uint16  public winMultiplierBps    = 10_000;  // 100% of the wager on a win
     uint64  public recoveryCooldown    = 3 days;
@@ -73,7 +74,7 @@ contract GameSession is Ownable2Step, ReentrancyGuard {
     event WordsRewarded(address indexed player, uint256 amount);
     event WordsRewardFailed(address indexed player, uint256 amount);
     event WordsConfigUpdated(address token, uint256 rewardPoints);
-
+    event CharacterRecovered(address indexed collection, uint256 tokenId, address indexed player);
     // ------------------------------------------------------------- errors
 
     error CollectionNotAllowed();
@@ -88,6 +89,7 @@ contract GameSession is Ownable2Step, ReentrancyGuard {
     error TooEarly();
     error NothingToWithdraw();
     error TransferFailed();
+    
 
     constructor(address owner_, address gameSigner_, uint256 gameFee_, uint16 winMultiplier_, uint64 recoveryCooldown_, uint64 sessionTimeout_) Ownable(owner_) {
         gameSigner = gameSigner_;
@@ -101,6 +103,7 @@ contract GameSession is Ownable2Step, ReentrancyGuard {
 
     function setGameSigner(address s) external onlyOwner { gameSigner = s; }
     function setEntryFee(uint256 f) external onlyOwner { entryFee = f; }
+    function setRecoveryFee(uint256 f) external onlyOwner { recoveryFee = f; }
     function setWinMultiplierBps(uint16 b) external onlyOwner { winMultiplierBps = b; }
     function setRecoveryCooldown(uint64 c) external onlyOwner { recoveryCooldown = c; }
     function setSessionTimeout(uint64 t) external onlyOwner { sessionTimeout = t; }
@@ -215,6 +218,15 @@ contract GameSession is Ownable2Step, ReentrancyGuard {
 
         ILockableCharacter(collection).unlock(tokenId);
         emit GameAbandoned(key, msg.sender);
+    }
+
+    function recoveryPayment(address collection, uint256 tokenId) public payable nonReentrant {
+        if (msg.value != recoveryFee) revert WrongFee();
+        bytes32 key = getKey(collection, tokenId);
+        Session memory s = sessions[key];
+        if (s.player != address(0)) revert TooEarly();
+        ILockableCharacter(collection).unlock(tokenId);
+        emit CharacterRecovered(collection, tokenId, msg.sender);
     }
 
     // ------------------------------------------------------------ payouts

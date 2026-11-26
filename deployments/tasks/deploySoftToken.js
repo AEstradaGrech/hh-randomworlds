@@ -34,9 +34,12 @@ task('deploy-soft-token', "Deploys an uncapped Soft / In-Game token with no mark
     
     let address = await deployment.getAddress();
 
+    let artifact = await hre.artifacts.readArtifact("SoftToken");
+
     summary = {
         ...summary,
-        address: address
+        address: address,
+        abi: artifact.abi
     }
     console.log('deployed softoken', summary);
 
