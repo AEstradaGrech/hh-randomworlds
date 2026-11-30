@@ -4,7 +4,7 @@ pragma solidity ^0.8.34;
 import {AccessControl} from "@openzeppelin/contracts/access/AccessControl.sol";
 import {Strings} from "@openzeppelin/contracts/utils/Strings.sol";
 import {Base64} from "@openzeppelin/contracts/utils/Base64.sol";
-
+import {ITraitsRegistry} from "./interfaces/ITraitsRegistry.sol";
 /**
  * @title TraitsRegistry
  * @notice Single on-chain registry of dynamic traits for ANY ERC-721 (legacy or new),
@@ -21,7 +21,7 @@ import {Base64} from "@openzeppelin/contracts/utils/Base64.sol";
  *  Not ERC-7496 itself (every call needs the collection). New collections implement
  *  IERC7496 by forwarding to this contract with address(this).
  */
-contract TraitsRegistry is AccessControl {
+contract TraitsRegistry is AccessControl, ITraitsRegistry {
     using Strings for uint256;
 
     // ------------------------------------------------------------------ types
@@ -213,6 +213,25 @@ contract TraitsRegistry is AccessControl {
      *   [{"trait_type":"Health","value":12,"display_type":"number"}, {"trait_type":"Rarity","value":"epic"}]
      */
     function tokenAttributesJSON(address collection, uint256 tokenId) external view returns (string memory) {
+        return _attributesJSON(collection, tokenId);
+    }
+
+    function tokenURI(address collection, uint256 tokenId, TokenMetadata calldata md)
+        external view returns (string memory)
+    {
+        string memory json = string.concat(
+            '{"name":', _quote(md.name),
+            ',"description":', _quote(md.description),
+            ',"image":', _quote(md.image),
+            ',"metadata_uri":', _quote(md.metadataURI),
+            ',"attributes":', _attributesJSON(collection, tokenId),   // internal, not this.tokenAttributesJSON
+            "}"
+        );
+        return string.concat("data:application/json;base64,", Base64.encode(bytes(json)));
+    }
+    // ============================================================== internals
+
+    function _attributesJSON(address collection, uint256 tokenId) internal view returns (string memory){
         Layout storage l = _layout();
         bytes32 tk = tokenKey(collection, tokenId);
         string[] memory entries = new string[](l.traitKeys.length);
@@ -230,9 +249,6 @@ contract TraitsRegistry is AccessControl {
         }
         return string.concat("[", _join(entries), "]");
     }
-
-    // ============================================================== internals
-
     function _authorize(address collection) private view {
         if (msg.sender != collection && !hasRole(TRAIT_WRITER, msg.sender)) revert NotAuthorized();
     }

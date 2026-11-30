@@ -25,7 +25,7 @@ contract ImmutableCollection is LockableCharacter {
     string  public endpoint;
 
     string[] private _models;
-    mapping(string => ModelMetadata) private modelsMetadata;
+    mapping(string => ModelMetadata) internal modelsMetadata;   // internal: derived collections read it
 
     error ModelExists(); error UnknownModel(); error NotConfigured();
     error WrongEtherAmount(); error SoldOut();
@@ -77,7 +77,7 @@ contract ImmutableCollection is LockableCharacter {
         return modelsMetadata[fileName];
     }
 
-    function _mintNFT(address collector, string memory model) private {
+    function _mintNFT(address collector, string memory model) internal virtual returns (uint256) {
         ModelMetadata storage m = modelsMetadata[model];
         if (bytes(m.name).length == 0) revert UnknownModel();
         if (bytes(modelsFolderCID).length == 0 || bytes(metadataFolderCID).length == 0
@@ -85,12 +85,20 @@ contract ImmutableCollection is LockableCharacter {
         if (isLimited && (tokenId >= maxMints || m.mints >= m.maxMints)) revert SoldOut();
 
         tokenId++;
-        _safeMint(collector, tokenId);
-        _setTokenURI(tokenId, string.concat(metadataFolderCID, "/", m.fileName, ".json"));
+        uint256 mintTokenId = tokenId;
         m.mints++;
         if (isLimited) {
             if (m.mints >= m.maxMints) m.available = false;
-            if (tokenId >= maxMints) isOutOfStock = true;
+            if (mintTokenId >= maxMints) isOutOfStock = true;
         }
+        _initToken(mintTokenId, m);
+        _safeMint(collector, mintTokenId);   // LAST: calls back into the receiver (checks-effects-interactions)
+        return mintTokenId;
+    }
+
+    /// @dev Per-token setup at mint, before the token exists. Default: store the IPFS metadata URI.
+    ///      Derived collections override it (e.g. MutableCollection writes traits instead).
+    function _initToken(uint256 mintTokenId, ModelMetadata storage m) internal virtual {
+        _setTokenURI(mintTokenId, string.concat(metadataFolderCID, "/", m.fileName, ".json"));
     }
 }

@@ -23,7 +23,7 @@ interface IWords {
 /// @notice Shared base for BOTH character contracts: ERC-6982 self-lock,
 ///         ETH withdrawal, and WORDS purchasing (permit + burn).
 abstract contract LockableCharacter is ERC721URIStorage, Ownable2Step, IERC6982 {
-    address public locker;                          // GameSession, the only locker
+    mapping(address => bool) public lockers;                          // GameSession, the only locker
     mapping(uint256 => uint64) public lockedUntil;  // 0 = free
 
     IWords  public wordsToken;         // address(0) = WORDS disabled
@@ -40,7 +40,7 @@ abstract contract LockableCharacter is ERC721URIStorage, Ownable2Step, IERC6982 
     event Withdrawn(address indexed to, uint256 amount);
 
     modifier onlyLocker() {
-        if (msg.sender != locker) revert NotLocker();
+        if (!lockers[msg.sender]) revert NotLocker();
         _;
     }
 
@@ -51,7 +51,7 @@ abstract contract LockableCharacter is ERC721URIStorage, Ownable2Step, IERC6982 
         emit DefaultLocked(false);
     }
 
-    function setLocker(address locker_) external onlyOwner { locker = locker_; }
+    function setLocker(address locker_) external onlyOwner { lockers[locker_] = true; }
 
     function setBaseURI(string calldata uri) external onlyOwner {
         if (bytes(uri).length == 0) revert EmptyValue();
