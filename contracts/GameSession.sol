@@ -1,6 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0
 pragma solidity ^0.8.34;
-
 import {IERC721} from "@openzeppelin/contracts/token/ERC721/IERC721.sol";
 import {ECDSA} from "@openzeppelin/contracts/utils/cryptography/ECDSA.sol";
 import {MessageHashUtils} from "@openzeppelin/contracts/utils/cryptography/MessageHashUtils.sol";
@@ -128,7 +127,11 @@ contract GameSession is Ownable2Step, ReentrancyGuard {
 
     // ---------------------------------------------------------- lifecycle
 
-    function startGame(address collection, uint256 tokenId) external payable nonReentrant {
+    function startGame(address collection, uint256 tokenId) external virtual payable nonReentrant {
+        _startGame(collection, tokenId, true);
+    }
+
+    function _startGame(address collection, uint256 tokenId, bool withPayout) internal {
         if (!allowedCollections[collection]) revert CollectionNotAllowed();
         if (msg.value != entryFee) revert WrongFee();
         if (IERC721(collection).ownerOf(tokenId) != msg.sender) revert NotCharacterOwner();
@@ -138,11 +141,13 @@ contract GameSession is Ownable2Step, ReentrancyGuard {
         // a dead character is still locked; that lock is what enforces the cooldown
         if (ILockableCharacter(collection).locked(tokenId)) revert CharacterRecovering();
 
-        uint256 maxPayout = (msg.value * winMultiplierBps) / 10_000;
-        // msg.value is already in address(this).balance here
-        if (address(this).balance < totalPending + reserved + maxPayout) revert Insolvent();
-        reserved += maxPayout;
-
+        if(withPayout){
+            uint256 maxPayout = (msg.value * winMultiplierBps) / 10_000;
+            // msg.value is already in address(this).balance here
+            if (address(this).balance < totalPending + reserved + maxPayout) revert Insolvent();
+            reserved += maxPayout;
+        }
+        
         uint64 epoch = ++epochOf[key];
         sessions[key] = Session({
             player: msg.sender,
@@ -155,7 +160,6 @@ contract GameSession is Ownable2Step, ReentrancyGuard {
 
         emit GameStarted(key, msg.sender, collection, tokenId, epoch, msg.value);
     }
-
     /**
      * @notice Apply the outcome your backend decided. Anyone may submit the
      *         transaction — the signature is the authority — so the winner can
@@ -166,22 +170,11 @@ contract GameSession is Ownable2Step, ReentrancyGuard {
         uint256 tokenId,
         Outcome outcome,
         bytes calldata signature
-    ) external nonReentrant {
-        if (outcome == Outcome.NONE) revert BadOutcome();
-
+    ) external virtual  nonReentrant {
         bytes32 key = getKey(collection, tokenId);
-        Session memory s = sessions[key];
-        if (s.player == address(0)) revert NoSession();
-
-        bytes32 digest = keccak256(
-            abi.encode(address(this), block.chainid, collection, tokenId, s.epoch, outcome)
-        ).toEthSignedMessageHash();
-        if (digest.recover(signature) != gameSigner) revert BadSignature();
-
+        Session memory s = _settleSession(collection, tokenId, outcome, signature);
         uint256 maxPayout = (uint256(s.wager) * winMultiplierBps) / 10_000;
         reserved -= maxPayout;
-        delete sessions[key];
-
         uint256 payout = 0;
         if (outcome == Outcome.WIN) {
             payout = maxPayout;
@@ -194,12 +187,24 @@ contract GameSession is Ownable2Step, ReentrancyGuard {
             ILockableCharacter(collection).unlock(tokenId);
         } else {
             // LOSS: the character dies and serves its cooldown in the wallet
-            ILockableCharacter(collection).lock(tokenId, uint64(block.timestamp) + recoveryCooldown);
+            _lockChar(collection, tokenId);
         }
 
         emit GameSettled(key, s.player, outcome, payout);
     }
 
+    function _settleSession(address collection, uint256 tokenId, Outcome outcome, bytes calldata signature) internal returns(Session memory){
+        if (outcome == Outcome.NONE) revert BadOutcome();
+        bytes32 key = getKey(collection, tokenId);
+        Session memory s = sessions[key];
+        if (s.player == address(0)) revert NoSession();
+        bytes32 digest = keccak256(
+            abi.encode(address(this), block.chainid, collection, tokenId, s.epoch, outcome)
+        ).toEthSignedMessageHash();
+        if (digest.recover(signature) != gameSigner) revert BadSignature();
+        delete sessions[key];
+        return s;
+    }
     /**
      * @notice Escape hatch: if the backend never settles, the player can free
      *         their character after sessionTimeout. Treated as a draw with no
@@ -219,7 +224,7 @@ contract GameSession is Ownable2Step, ReentrancyGuard {
         ILockableCharacter(collection).unlock(tokenId);
         emit GameAbandoned(key, msg.sender);
     }
-
+    
     function recoveryPayment(address collection, uint256 tokenId) public payable nonReentrant {
         if (msg.value != recoveryFee) revert WrongFee();
         bytes32 key = getKey(collection, tokenId);
@@ -243,7 +248,6 @@ contract GameSession is Ownable2Step, ReentrancyGuard {
 
         emit Withdrawn(msg.sender, amount);
     }
-
     function _rewardWithWords(address receiver, uint256 rewardBps) internal {
         if (address(wordsToken) == address(0) || wordsReward == 0) return;
         uint256 amount = wordsReward * rewardBps / 10_000;
@@ -253,6 +257,9 @@ contract GameSession is Ownable2Step, ReentrancyGuard {
         } catch {
             emit WordsRewardFailed(receiver, amount);
         }
+    }
+    function _lockChar(address collection, uint256 tokenId) internal{
+        ILockableCharacter(collection).lock(tokenId, uint64(block.timestamp) + recoveryCooldown);
     }
     // -------------------------------------------------------------- views
 
