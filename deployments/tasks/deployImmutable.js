@@ -377,7 +377,7 @@ task('set-deployment-ipfs-data', 'Set the collection IPFS relevant data.')
     console.log(`-- model / meta CIDs: ${contractData.modelsCid} / ${contractData.metaCid}`);
   }
 });
-//npx hardhat --network sepolia enable-deployment-words-token --deploymentname RandomWorlds-Season_1 --deploymentversion 0.0.1 --tokenaddress 0x7cb5238CfeFCe6a95A6542410Ac0BBcfc6BEB22B --scaledexchangerate 10 --ismutable true
+//npx hardhat --network localhost enable-deployment-words-token --deploymentname RandomWorlds-Season_1 --deploymentversion 0.0.1 --tokenaddress 0x7cb5238CfeFCe6a95A6542410Ac0BBcfc6BEB22B --scaledexchangerate 10 --ismutable true
 task('enable-deployment-words-token', 'Enables the specified WORDS token for the given deployment')
 .addParam('deploymentname') //split '-' --> RandomWorlds-Season1 <- col metadata en json
 .addParam('deploymentversion')
@@ -385,7 +385,6 @@ task('enable-deployment-words-token', 'Enables the specified WORDS token for the
 .addParam('scaledexchangerate')
 .addParam('ismutable')
 .setAction(async (taskArgs, args) =>{
-  //MutableCollection-v0.0.1-RandomWorlds-Season_1-localhost-summary.json
   console.log(`Enabling ${taskArgs['tokenname']} token for deployment: ${taskArgs['deploymentname']}...`);
   let chain = args.network.name;
   let isMutable = taskArgs['ismutable'] === true || taskArgs['ismutable'] === 'true';
@@ -393,7 +392,6 @@ task('enable-deployment-words-token', 'Enables the specified WORDS token for the
   const deploymentsRoot = path.join(__dirname, "..");
   let deploymentSummary = require(path.resolve(deploymentsRoot, `collections/${contract}-v${taskArgs['deploymentversion']}-${taskArgs['deploymentname']}-${chain}-summary.json`));
   const { abi, contractOwner, contractAddress} = deploymentSummary;
-  //getDeploymentInstance
   const signers = await hre.ethers.getSigners();
   const signer = signers.filter(x => x.address === contractOwner)[0]
   if(!signer){
@@ -488,6 +486,44 @@ task('mint-rw-character', 'Mints a Character NFT for a RandomWorlds deployment u
   }
 })
 
+// npx hardhat --network localhost add-locker --deploymentname RandomWorlds-Season_1 --deploymentversion 0.0.1 --lockeraddress 0xA59e88C0E877Cd0bf6b4aEc3b7B85690935107a7 --ismutable true
+task('add-locker', 'Adds a contract address as character locker so they can be locked from a GameSession contract call')
+.addParam('deploymentname') //split '-' --> RandomWorlds-Season1 <- col metadata en json
+.addParam('deploymentversion')
+.addParam('lockeraddress')
+.addParam('ismutable')
+.setAction(async (taskArgs, args) => {
+  const chain = args.network.name;
+  const isMutable = taskArgs['ismutable'] === true || taskArgs['ismutable'] === 'true';
+  const contractName = isMutable ? 'MutableCollection' : 'ImmutableCollection';
+  console.log(`-- enabling locker contract for ${contractName}-v${taskArgs['deploymentversion']}-${args.network.name} >> Locker address: ${taskArgs['lockeraddress']} --`);
+  const deploymentsRoot = path.join(__dirname, '..');
+  let deploymentSummary = require(path.resolve(deploymentsRoot, `collections/${contractName}-v${taskArgs['deploymentversion']}-${taskArgs['deploymentname']}-${chain}-summary.json`));
+  const { abi, contractOwner, contractAddress} = deploymentSummary;
+  const signers = await hre.ethers.getSigners();
+  const signer = signers.filter(x => x.address === contractOwner)[0];
+  if(!signer){
+    console.log('-- no signer found for deployment --');
+    return;
+  }
+  const contract = new hre.ethers.Contract(contractAddress, abi, signer);
+  const isLocker = await contract.lockers(taskArgs['lockeraddress']);
+  if(isLocker){
+    console.log('-- address is already locker --');
+    return;
+  }
+  const tx = await contract.setLocker(taskArgs['lockeraddress']);
+  await tx.wait();
+  if(deploymentSummary.deploymentStatus.lockers){
+    if(!deploymentSummary.deploymentStatus.lockers.includes(taskArgs['lockeraddress']))
+      deploymentSummary.deploymentStatus.lockers.push(taskArgs['lockeraddress']);
+  }
+  else deploymentSummary.deploymentStatus.lockers = [taskArgs['lockeraddress']];
+  deploymentSummary = {
+    ...deploymentSummary
+  }
+  fs.outputJSONSync(path.join(deploymentsRoot, 'collections', `${contractName}-v${taskArgs['deploymentversion']}-${taskArgs['deploymentname']}-${chain}-summary.json`), deploymentSummary);
+})
 async function getImmutableCollectionSummary(collection){
   let tokenName = await collection.name();
   let symbol = await collection.symbol();
