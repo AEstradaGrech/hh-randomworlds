@@ -19,7 +19,6 @@
     let signerAddress = signers[0].address;
     console.log(`account: ${signerAddress}`)
     const isMutable = taskArgs['ismutable'] === true || taskArgs['ismutable'] === 'true';
-    console.log('IS MUTABLE', isMutable);
     const factoryName = isMutable ? "MutableFactory" : "ImmutableFactory";
     const factoryContract = await hre.ethers.getContractFactory(factoryName);
     let registryAddress = '';
@@ -180,8 +179,6 @@ if(!IPFS_GW ){
     console.log(`-- invalid deployment name: ${taskArgs['deploymentname']} --`);
     return;
   }
-  let deploymentName = split[0];
-  let deploymentDataDirectory = split[1]; 
   summary = {
     contractType : taskArgs["contracttype"],
     version: taskArgs["deploymentversion"],
@@ -486,14 +483,16 @@ task('mint-rw-character', 'Mints a Character NFT for a RandomWorlds deployment u
   }
 })
 
-// npx hardhat --network localhost add-locker --deploymentname RandomWorlds-Season_1 --deploymentversion 0.0.1 --lockeraddress 0xA59e88C0E877Cd0bf6b4aEc3b7B85690935107a7 --ismutable true
+// npx hardhat --network localhost add-locker --deploymentname RandomWorlds-Season_1 --deploymentversion 0.0.1 --lockeraddress 0xA59e88C0E877Cd0bf6b4aEc3b7B85690935107a7 --enable true --ismutable true
 task('add-locker', 'Adds a contract address as character locker so they can be locked from a GameSession contract call')
 .addParam('deploymentname') //split '-' --> RandomWorlds-Season1 <- col metadata en json
 .addParam('deploymentversion')
 .addParam('lockeraddress')
+.addParam('enable')
 .addParam('ismutable')
 .setAction(async (taskArgs, args) => {
   const chain = args.network.name;
+  const isEnable = taskArgs['enable'] === true || taskArgs['enable'] === 'true';
   const isMutable = taskArgs['ismutable'] === true || taskArgs['ismutable'] === 'true';
   const contractName = isMutable ? 'MutableCollection' : 'ImmutableCollection';
   console.log(`-- enabling locker contract for ${contractName}-v${taskArgs['deploymentversion']}-${args.network.name} >> Locker address: ${taskArgs['lockeraddress']} --`);
@@ -508,17 +507,35 @@ task('add-locker', 'Adds a contract address as character locker so they can be l
   }
   const contract = new hre.ethers.Contract(contractAddress, abi, signer);
   const isLocker = await contract.lockers(taskArgs['lockeraddress']);
+  console.log(`-- is locker: ${isLocker} --`);
   if(isLocker){
-    console.log('-- address is already locker --');
-    return;
+    if(isEnable){
+      console.log('-- address is already locker --');
+      return;
+    }
   }
-  const tx = await contract.setLocker(taskArgs['lockeraddress']);
+  else{
+    if(!isEnable){
+      console.log('-- address is not locker --');
+      return;
+    }
+  }
+  const tx = await contract.setLocker(taskArgs['lockeraddress'], isEnable);
   await tx.wait();
   if(deploymentSummary.deploymentStatus.lockers){
-    if(!deploymentSummary.deploymentStatus.lockers.includes(taskArgs['lockeraddress']))
-      deploymentSummary.deploymentStatus.lockers.push(taskArgs['lockeraddress']);
+    if(!deploymentSummary.deploymentStatus.lockers.includes(taskArgs['lockeraddress'])){
+      if(isEnable)
+        deploymentSummary.deploymentStatus.lockers.push(taskArgs['lockeraddress']);
+    }
+    else{
+      if(!isEnable)
+        deploymentSummary.deploymentStatus.lockers = deploymentSummary.deploymentStatus.lockers.filter(x => x !== taskArgs['lockeraddress']);
+    }
   }
-  else deploymentSummary.deploymentStatus.lockers = [taskArgs['lockeraddress']];
+  else {
+    if(isEnable)
+      deploymentSummary.deploymentStatus.lockers = [taskArgs['lockeraddress']];
+  }
   deploymentSummary = {
     ...deploymentSummary
   }

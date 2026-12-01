@@ -21,6 +21,7 @@ contract MutableCollection is ImmutableCollection, IERC7496 {
 
     ITraitsRegistry public immutable traitsRegistry;
 
+    bytes32 private constant RARITY = "rarity";
     bytes32 private constant GENERATION = "generation";
     bytes32 private constant MAX_HEALTH = "max_health";
     uint256 public baseMaxHealth = 10;
@@ -44,10 +45,11 @@ contract MutableCollection is ImmutableCollection, IERC7496 {
     function _initToken(uint256 mintTokenId, ModelMetadata storage m) internal override {
         _tokenModel[mintTokenId] = m.fileName;
 
-        bytes32[] memory keys = new bytes32[](2);
-        bytes32[] memory values = new bytes32[](2);
-        keys[0] = GENERATION; values[0] = bytes32(uint256(1));
-        keys[1] = MAX_HEALTH; values[1] = bytes32(baseMaxHealth);
+        bytes32[] memory keys = new bytes32[](3);
+        bytes32[] memory values = new bytes32[](3);
+        keys[0] = RARITY; values[0] = bytes32(bytes(m.rarity));
+        keys[1] = GENERATION; values[1] = bytes32(uint256(1));
+        keys[2] = MAX_HEALTH; values[2] = bytes32(baseMaxHealth);
         traitsRegistry.setTraits(address(this), mintTokenId, keys, values);
     }
 

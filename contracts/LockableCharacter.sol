@@ -51,7 +51,13 @@ abstract contract LockableCharacter is ERC721URIStorage, Ownable2Step, IERC6982 
         emit DefaultLocked(false);
     }
 
-    function setLocker(address locker_) external onlyOwner { lockers[locker_] = true; }
+    function setLocker(address locker_, bool enable) external onlyOwner  { 
+        if(!enable){
+            if(lockers[locker_])
+                delete lockers[locker_];
+        }
+        else lockers[locker_] = true;
+    }
 
     function setBaseURI(string calldata uri) external onlyOwner {
         if (bytes(uri).length == 0) revert EmptyValue();

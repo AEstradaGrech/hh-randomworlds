@@ -9,7 +9,7 @@ contract ImmutableCollection is LockableCharacter {
     struct ModelMetadata {
         string name; string description; uint256 weiPrice;
         string fileName; string fileExtension;
-        uint256 mints; uint256 maxMints; bool available;
+        uint256 mints; uint256 maxMints; bool available; string rarity;
     }
 
     uint256 public tokenId;
@@ -48,13 +48,13 @@ contract ImmutableCollection is LockableCharacter {
     }
 
     function setModel(string calldata modelName, string calldata fileName, string calldata fileExtension,
-                      string calldata modelDesc, uint256 maxmints, uint256 weiPrice) external onlyOwner {
+                      string calldata modelDesc, uint256 maxmints, uint256 weiPrice, string calldata rarity) external onlyOwner {
         if (bytes(modelsMetadata[fileName].name).length != 0) revert ModelExists();
         if (weiPrice == 0) weiPrice = defaultWeiPrice;
         modelsMetadata[fileName] = ModelMetadata({
             name: modelName, description: modelDesc, weiPrice: weiPrice,
             fileName: fileName, fileExtension: fileExtension,
-            mints: 0, maxMints: isLimited ? maxmints : 0, available: true
+            mints: 0, maxMints: isLimited ? maxmints : 0, available: true, rarity:rarity
         });
         _models.push(fileName);
     }
