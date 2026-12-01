@@ -4,34 +4,50 @@
   const fsPromises = deffs.promises;
   const path = require('path');
   
-  //npx hardhat --network localhost deploy-immutable-set --deploymentoptname RandomWorlds --contractversion 0.0.1
+  //npx hardhat --network localhost deploy-immutable-set --deploymentoptname RandomWorlds --ismutable true --contractversion 0.0.1 --traitsregversion 0.0.1
   task('deploy-immutable-set', 'Deploys an ImmutableContracts Set locally or in sepolia, grouped by Collection name / topic, outputting the ABI for the ImmutableFactory contract and the ImmutableCollection that it instantiates')
   .addParam('deploymentoptname')
   .addParam('contractversion')
+  .addParam('ismutable')
+  .addParam('traitsregversion')
   .setAction(async (taskArgs, args) =>{
     console.log(`deployment output name: ${taskArgs['deploymentoptname']}`)
     console.log(`version: ${taskArgs['contractversion']}`)
+    console.log(`mutable: ${taskArgs['ismutable']}`)
     console.log(`network: ${args.network.name}`)
     const signers = await hre.ethers.getSigners();
     let signerAddress = signers[0].address;
     console.log(`account: ${signerAddress}`)
-    const factoryContract = await hre.ethers.getContractFactory("ImmutableFactory");
-    const deployment = await factoryContract.deploy();
+    const isMutable = taskArgs['ismutable'] === true || taskArgs['ismutable'] === 'true';
+    console.log('IS MUTABLE', isMutable);
+    const factoryName = isMutable ? "MutableFactory" : "ImmutableFactory";
+    const factoryContract = await hre.ethers.getContractFactory(factoryName);
+    let registryAddress = '';
+    if(isMutable){
+      console.log('-- reading TraitsRegistry contract --');
+      const deploymentsRoot = path.join(__dirname, "..");
+      const { contractAddress } = require(path.join(deploymentsRoot, 'trait_registries',`TraitsRegistry-v${taskArgs['traitsregversion']}-${args.network.name}.json`));
+      if(!contractAddress || contractAddress == ''){
+        console.log(`NO TRAITS REGISTRY CONTRACT FOR VERSION ${taskArgs['traitsregversion']} FOR NETWORK: ${args.network.name}`);
+        return;
+      }
+      registryAddress = contractAddress;
+    }
+    const deployment = isMutable ? await factoryContract.deploy(registryAddress) : await factoryContract.deploy();
     await deployment.waitForDeployment();
     let address = await deployment.getAddress();
-    console.log(`Immutable Factory deployed to: ${address}`)
-    const instance = await hre.ethers.getContractAt('ImmutableFactory', address);
+    console.log(`${factoryName} deployed to: ${address}`)
+    const instance = await hre.ethers.getContractAt(factoryName, address);
     const owner = await instance.owner();
     console.log(`-- instance owner address: ${owner} --`)
     const catalogue = await instance.getCatalogue();
-    console.log('catalogue', catalogue);
-    const factoryArtifact = await hre.artifacts.readArtifact("ImmutableFactory");
+    const factoryArtifact = await hre.artifacts.readArtifact(factoryName);
     let factoryABI  = factoryArtifact.abi;
-    const collectionArtifact = await hre.artifacts.readArtifact("ImmutableCollection");
+    const collectionArtifact = await hre.artifacts.readArtifact(isMutable ? 'MutableCollection' : 'ImmutableCollection');
     let collectionABI  = collectionArtifact.abi;
-    collectionArtifact.bytecode
+
     const data = { 
-      contractName: 'ImmutableContracts',
+      contractName: isMutable ? 'MutableContracts' : 'ImmutableContracts',
       version: taskArgs['contractversion'],
       network: args.network.name,
       contractAddress: address,
@@ -134,6 +150,7 @@ async function handleIpfsDeploymentData(summary){
           ...metadata,
           maxMints: file.maxMints,
           weiPrice: price*(10**18),
+          rarity: file.rarity,
           fileName: fileNameSplit[0],
           extension: `.${fileNameSplit[1]}`
         });
@@ -191,7 +208,7 @@ if(!IPFS_GW ){
   };
   const deploymentsRoot = path.join(__dirname, '..');
   let factoryDeployment = require(path.resolve(deploymentsRoot, `collections/${taskArgs['factorydeployment']}-${chain}.json`));
-  const { factoryABI, collectionABI, ownerAddress, contractAddress } = factoryDeployment;
+  const { factoryABI, collectionABI, ownerAddress } = factoryDeployment;
   //getDeploymentInstance
   const signers = await hre.ethers.getSigners();
   // https://stackoverflow.com/questions/76137839/error-contract-runner-does-not-support-calling-operation-call-code-unsuppor
@@ -278,10 +295,10 @@ if(!IPFS_GW ){
         let chainData = []
         for(let i = 0; i < modelsMeta.length; i++){
           let item = modelsMeta[i];
-          console.log('set model params', item.name, item.fileName, item.extension, item.description, item.maxMints, item.weiPrice);
-          await collection.setModel(item.name, item.fileName, item.extension, item.description, item.maxMints, item.weiPrice);
+          console.log('set model params', item.name, item.fileName, item.extension, item.description, item.maxMints, item.weiPrice, item.rarity);
+          await collection.setModel(item.name, item.fileName, item.extension, item.description, item.maxMints, item.weiPrice, item.rarity);
           console.log('awaiting for TX to complete...');
-          await sleep(1000);
+          await sleep(6000);
           let modelData = await collection.modelInfo(item.fileName);
           if(modelData && modelData.name === item.name){
             chainData.push(modelData);
@@ -429,8 +446,10 @@ task('mint-rw-character', 'Mints a Character NFT for a RandomWorlds deployment u
 .addParam('modelname')
 .addParam('paymenttoken')
 .addParam('recieveraddress')
+.addParam('ismutable')
 .setAction(async (taskArgs, args) =>{
   let chain = args.network.name;
+  const isMutable = taskArgs['ismutable'] === true || taskArgs['ismutable'] === 'true';
   params = {
     deployment: taskArgs['deploymentname'],
     version: taskArgs['deploymentversion'],
@@ -439,9 +458,10 @@ task('mint-rw-character', 'Mints a Character NFT for a RandomWorlds deployment u
     token: taskArgs['paymenttoken'],
     collector: taskArgs['recieveraddress'] 
   }
+  const contractName = isMutable ? 'MutableCollection' : 'ImmutableCollection';
   console.log(`-- minting ${params.model} from ${params.deployment}-${params.version} (${params.network}) using ${params.token} for address: ${params.collector} --`);
   const deploymentsRoot = path.join(__dirname, '..');
-  let deploymentSummary = require(path.resolve(deploymentsRoot, `collections/ImmutableCollection-v${taskArgs['deploymentversion']}-${taskArgs['deploymentname']}-${chain}-summary.json`));
+  let deploymentSummary = require(path.resolve(deploymentsRoot, `collections/${contractName}-v${taskArgs['deploymentversion']}-${taskArgs['deploymentname']}-${chain}-summary.json`));
   console.log('-- deployment summary --', deploymentSummary);
   const { abi, contractOwner, contractAddress, nftMetadata} = deploymentSummary;
   //getDeploymentInstance
@@ -516,6 +536,35 @@ task('mint-rw-character', 'Mints a Character NFT for a RandomWorlds deployment u
   }
 })
 
+// npx hardhat --network localhost deploy-traits-registry --deploymentoptname TraitsRegistry --contractversion 0.0.1
+task('deploy-traits-registry', 'Deploys a TraitsRegistry contract in hardhat or sepolia')
+  .addParam('deploymentoptname')
+  .addParam('contractversion')
+  .setAction(async (taskArgs, args) =>{
+    const signers = await hre.ethers.getSigners();
+    let signerAddress = signers[0].address;
+    console.log(`account: ${signerAddress}`)
+
+    const registryContract = await hre.ethers.getContractFactory('TraitsRegistry');
+    
+    const deployment = await registryContract.deploy(signerAddress);
+    await deployment.waitForDeployment();
+    const address = await deployment.getAddress();
+    const contractArtifact = await hre.artifacts.readArtifact('TraitsRegistry');
+    let contractABI  = contractArtifact.abi;
+     const data = { 
+      contractName: taskArgs['deploymentoptname'],
+      version: taskArgs['contractversion'],
+      network: args.network.name,
+      contractAddress: address,
+      ownerAddress: signerAddress, 
+      contractABI: contractABI
+    }
+    const deploymentsRoot = path.join(__dirname, '..');
+    fs.outputJSONSync(path.resolve(deploymentsRoot,'trait_registries', `${data.contractName}-v${data.version}-${args.network.name}.json`), data);
+    return data;
+  })
+
 async function getImmutableCollectionSummary(collection){
   let tokenName = await collection.name();
   let symbol = await collection.symbol();
@@ -527,7 +576,6 @@ async function getImmutableCollectionSummary(collection){
   let logoEndpoint = await collection.logoEndpoint();
   let isLimited = await collection.isLimited();
   let maxMints = await collection.maxMints();
-  let currentTokenId = await collection.tokenId();
   let isOutOfStock = await collection.isOutOfStock();
   let defaultWeiPrice = await collection.defaultWeiPrice();
   let models = await collection.models();
