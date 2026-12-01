@@ -8,11 +8,13 @@ const PINATA_GW = vars.get("PINATA_GW");
 const IPFS_GW = vars.get("IPFS_GW");
 const GAME_SIGNER_ADDRESS = vars.get("GAME_SIGNER_ADDRESS");
 const GAME_SIGNER_KEY = vars.get("GAME_SIGNER_KEY");
+
 require('./deployments/tasks/deployImmutable.js');
 require('./deployments/tasks/setupIPFSCollection.js');
 require('./deployments/tasks/deploySoftToken.js');
 require('./deployments/tasks/deployCustomCharacters.js');
 require('./deployments/tasks/deployGameSession.js');
+require('./deployments/tasks/deployTraitsRegistry.js');
 
 /** @type import('hardhat/config').HardhatUserConfig */
 module.exports = {

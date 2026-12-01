@@ -495,75 +495,10 @@ task('mint-rw-character', 'Mints a Character NFT for a RandomWorlds deployment u
         console.log(`-- ERROR :: owner of Character #${nextMintId} is not ${params.collector} --`);
     break;
     default:
-      console.log('-- checking collection enabled payment tokens --');
-      let collectionTokens = await collection.getEnabledTokens();
-      console.log('-- enabled tokens --', collectionTokens);
-      let selectedToken = collectionTokens.filter(x => x === params.token)[0];
-      if(!selectedToken){
-        console.log(`-- Collection at address ${contractAddress} has no ${params.token} enabled. Cancelling mint process --`);
-        return;
-      }
-      let etherPrice = parseFloat(hre.ethers.formatUnits(modelData.weiPrice.toString(), 'ether'));
-      console.log(`-- ether price: ${etherPrice} --`);
-      let tokenDetails = await collection.paymentTokens(selectedToken);
-      let tokenPrice = convertEther(etherPrice * parseInt(tokenDetails.multiplier), tokenDetails.decimals);
-      console.log(`-- attempting to mint a RandomWorlds model (${params.model}) for ${tokenPrice} ${params.token} --`);
-      console.log(`-- current mints: ${totalMints} / next: ${nextMintId} --`); 
-      const tokenContract = getShitcoinContract(params.token, params.network, signer);
-      if(!tokenContract){
-        console.log(`-- No token contract found for ${params.token} token. Cancelling mint process --`);
-        return;
-      }
-      //approve
-      try{
-        console.log(` -- approving ${tokenPrice} ${selectedToken} --`);
-        await tokenContract.approve(signer.address, tokenPrice.toString());
-        await sleep(3000);
-        console.log('-- minting NFT --');
-        await collection.customTokenMint(params.collector,params.model, selectedToken);
-        for(let i=0; i<10; i++){
-          await sleep(1000);
-          console.log(`-- awaited ${i+1} seconds for tx --`);
-        }
-        ownerOf = await collection.ownerOf(parseInt(nextMintId));
-        console.log(`-- owner of Character #${nextMintId}: ${ownerOf}`);
-        if(ownerOf !== params.collector)
-          console.log(`-- ERROR :: owner of Character #${nextMintId} is not ${params.collector} --`);
-      }catch(error){
-        console.log('-- an error has occured while approving / minting the NFT', error);
-      }
+      // TODO: enable WORDS contract
     break;
   }
 })
-
-// npx hardhat --network localhost deploy-traits-registry --deploymentoptname TraitsRegistry --contractversion 0.0.1
-task('deploy-traits-registry', 'Deploys a TraitsRegistry contract in hardhat or sepolia')
-  .addParam('deploymentoptname')
-  .addParam('contractversion')
-  .setAction(async (taskArgs, args) =>{
-    const signers = await hre.ethers.getSigners();
-    let signerAddress = signers[0].address;
-    console.log(`account: ${signerAddress}`)
-
-    const registryContract = await hre.ethers.getContractFactory('TraitsRegistry');
-    
-    const deployment = await registryContract.deploy(signerAddress);
-    await deployment.waitForDeployment();
-    const address = await deployment.getAddress();
-    const contractArtifact = await hre.artifacts.readArtifact('TraitsRegistry');
-    let contractABI  = contractArtifact.abi;
-     const data = { 
-      contractName: taskArgs['deploymentoptname'],
-      version: taskArgs['contractversion'],
-      network: args.network.name,
-      contractAddress: address,
-      ownerAddress: signerAddress, 
-      contractABI: contractABI
-    }
-    const deploymentsRoot = path.join(__dirname, '..');
-    fs.outputJSONSync(path.resolve(deploymentsRoot,'trait_registries', `${data.contractName}-v${data.version}-${args.network.name}.json`), data);
-    return data;
-  })
 
 async function getImmutableCollectionSummary(collection){
   let tokenName = await collection.name();
