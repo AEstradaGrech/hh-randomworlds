@@ -112,23 +112,7 @@ async function handleIpfsDeploymentData(summary){
       logoImgEndpoint: `https://ipfs.io/ipfs/${ipfsDeployment.modelsData.folderCid}/${colMetadata.imgName}`
   }
   console.log(`Collection metadata loaded. DefaultWeiPrice: ${summary.defaultWeiPrice} `);
-  
-  // const files = await fsPromises.readdir(path.join(colDirPath, 'Models'), (err) => {if (err) console.log("Import from directory failed: ", err);});
-  // console.log('file names' ,files)
-
-  // let uploadedModels = []
-  // let failedUploads = [];
-  // let imageNames = files.filter(x => x.includes('.png') || x.includes('.jpg'));
-  // for(let i = 0; i < imageNames.length; i++){
-  //     if(collectionData.find(x => x.imgName === imageNames[i])){
-  //         uploadedModels.push(imageNames[i]);
-  //         console.log(`validating image and data for model: ${imageNames[i]}`);
-  //     }
-  //     else failedUploads.push(imageNames[i]);
-  // }
-
   console.log('RW model IPFS images status', summary.ipfsDeployment);
-  //let metadataFolder = await fsPromises.readdir(path.join(colDirPath, 'metadata'), (err) => {if (err) console.log("Import from directory failed: ", err);});
   let metadataFolder = summary.ipfsDeployment.modelsMetadata.metadata;
   console.log('beginning metadata upload process. metadata files: ', metadataFolder)
   let metaData = [];
@@ -231,21 +215,17 @@ if(!IPFS_GW ){
   }
 
   console.log('deploy params: ',summary.tokenName, summary.tokenSymbol, summary.logoImgEndpoint,summary.collectionName, summary.collectionDescription, summary.maxMints, summary.defaultWeiPrice);
-  await factory.deployCollection(summary.tokenName, summary.tokenSymbol, summary.logoImgEndpoint, summary.collectionName, summary.collectionDescription, summary.maxMints, summary.defaultWeiPrice);
+  let tx = await factory.deployCollection(summary.tokenName, summary.tokenSymbol, summary.logoImgEndpoint, summary.collectionName, summary.collectionDescription, summary.maxMints, summary.defaultWeiPrice);
+  await tx.wait();
   console.log('-- tx done --')
   console.log('-- awaiting for tx --')
-  let maxSeconds = summary.network.trim() === 'localhost' ? 1 : 10;
-  for(let seconds = 0; seconds< maxSeconds; seconds++){
-    await sleep(1000);
-    console.log(`awaited ${seconds + 1} seconds...`);
-  }
   summary = {
     ...summary,
     factoryAddress: factoryDeployment.contractAddress,
     contractOwner: signers[0]
   }
   fs.outputJSONSync(path.join(deploymentsRoot, 'collections', `${summary.contractType}-v${summary.version}-${summary.deployment}-${summary.network}-summary.json`), summary);
-  console.log('-- after sleep --');
+
   let deployedCollections = await factory.getCatalogue();
   console.log('deployedCatalogue', deployedCollections);
   
@@ -255,8 +235,6 @@ if(!IPFS_GW ){
     return;
   }
   console.log('current collection', deployedAddress);
-
-  //getCollectionSummary() => llamar a todas las funciones por separado y devolver objeto
   let collection = new hre.ethers.Contract(deployedAddress, collectionABI, signers[0]);
   let collectionData = await getImmutableCollectionSummary(collection);
   console.log('-- DEPLOYED COL DATA --', collectionData);
@@ -264,8 +242,7 @@ if(!IPFS_GW ){
     console.log('-- failed to retrieve the contract summary data --');
     return;
   }
-  // // address of col
-  // // instance of col (address, ABI, signer)
+
   console.log(`Deployed collection NAME / SYMBOL : ${collectionData.tokenName} / ${collectionData.symbol}`);
   if(collectionData.tokenName && collectionData.symbol){
     summary = {
@@ -278,8 +255,6 @@ if(!IPFS_GW ){
       abi: collectionABI
     }
 
-    // 02/02/2025 --> ahora resulta que esta mierda en sepolia no funciona, revierte la transaccion. Funciona cuando quiere.
-    //if(summary.network !== 'localhost') return;
     modelsMeta = summary.nftMetadata.metadata;
     deploymentStatus = {
       settedModels: [],
@@ -289,16 +264,16 @@ if(!IPFS_GW ){
     try{
       if(modelsMeta.length > 0){ 
         console.log('-- setting IPFS data --');
-        await collection.setIpfsData(summary.nftMetadata.imagesCid, summary.nftMetadata.metaCid, IPFS_GW);
-        await sleep(1000);
+        let tx = await collection.setIpfsData(summary.nftMetadata.imagesCid, summary.nftMetadata.metaCid, IPFS_GW);
+        await tx.wait();
         deploymentStatus.ipfsDataSet = true;
         let chainData = []
         for(let i = 0; i < modelsMeta.length; i++){
           let item = modelsMeta[i];
           console.log('set model params', item.name, item.fileName, item.extension, item.description, item.maxMints, item.weiPrice, item.rarity);
-          await collection.setModel(item.name, item.fileName, item.extension, item.description, item.maxMints, item.weiPrice, item.rarity);
+          tx = await collection.setModel(item.name, item.fileName, item.extension, item.description, item.maxMints, item.weiPrice, item.rarity);
           console.log('awaiting for TX to complete...');
-          await sleep(6000);
+          await tx.wait();
           let modelData = await collection.modelInfo(item.fileName);
           if(modelData && modelData.name === item.name){
             chainData.push(modelData);
@@ -332,7 +307,7 @@ if(!IPFS_GW ){
   }
   else console.log('An error has occured with the deployed contract. No deployed collection data found.');
 
-  console.log('-- deployed collection summary with metadata | token enabling problems --', summary);
+  console.log('-- deployed collection summary with metadata --', summary);
   fs.outputJSONSync(path.join(deploymentsRoot, 'collections', `${summary.contractType}-v${summary.version}-${summary.deployment}-${summary.network}-summary.json`), summary);
 
 })
@@ -371,8 +346,8 @@ task('set-deployment-models', 'Sets the collection models data for a given deplo
       continue; 
     }catch(error){
       console.log('-- setting model --', item.name);
-      await collection.setModel(item.name, item.fileName, item.extension, item.description, item.maxMints, item.weiPrice);
-      await sleep(1000);
+      const tx = await collection.setModel(item.name, item.fileName, item.extension, item.description, item.maxMints, item.weiPrice, item.rarity);
+      await tx.wait();
     }
   };
 })
@@ -402,18 +377,21 @@ task('set-deployment-ipfs-data', 'Set the collection IPFS relevant data.')
     console.log(`-- model / meta CIDs: ${contractData.modelsCid} / ${contractData.metaCid}`);
   }
 });
-//npx hardhat --network sepolia enable-deployment-token --deploymentname RandomWorlds-Season1 --deploymentversion 0.0.1 --tokenname KAKA --tokenaddress 0x7cb5238CfeFCe6a95A6542410Ac0BBcfc6BEB22B --multiplier 100 --tokendecimals 3
-task('enable-deployment-token', 'Enables an ERC20 payment token for the given deployment')
+//npx hardhat --network sepolia enable-deployment-words-token --deploymentname RandomWorlds-Season_1 --deploymentversion 0.0.1 --tokenaddress 0x7cb5238CfeFCe6a95A6542410Ac0BBcfc6BEB22B --scaledexchangerate 10 --ismutable true
+task('enable-deployment-words-token', 'Enables the specified WORDS token for the given deployment')
 .addParam('deploymentname') //split '-' --> RandomWorlds-Season1 <- col metadata en json
 .addParam('deploymentversion')
-.addParam('tokenname')
 .addParam('tokenaddress')
-.addParam('multiplier')
-.addParam('tokendecimals')
+.addParam('scaledexchangerate')
+.addParam('ismutable')
 .setAction(async (taskArgs, args) =>{
+  //MutableCollection-v0.0.1-RandomWorlds-Season_1-localhost-summary.json
   console.log(`Enabling ${taskArgs['tokenname']} token for deployment: ${taskArgs['deploymentname']}...`);
   let chain = args.network.name;
-  let deploymentSummary = require(path.resolve(__dirname, `deployments/collections/ImmutableCollection-v${taskArgs['deploymentversion']}-${taskArgs['deploymentname']}-${chain}-summary.json`));
+  let isMutable = taskArgs['ismutable'] === true || taskArgs['ismutable'] === 'true';
+  let contract = isMutable ? 'MutableCollection' : 'ImmutableCollection';
+  const deploymentsRoot = path.join(__dirname, "..");
+  let deploymentSummary = require(path.resolve(deploymentsRoot, `collections/${contract}-v${taskArgs['deploymentversion']}-${taskArgs['deploymentname']}-${chain}-summary.json`));
   const { abi, contractOwner, contractAddress} = deploymentSummary;
   //getDeploymentInstance
   const signers = await hre.ethers.getSigners();
@@ -423,23 +401,36 @@ task('enable-deployment-token', 'Enables an ERC20 payment token for the given de
     return;
   }
   let collection = new hre.ethers.Contract(contractAddress, abi, signer);
-  await collection.enableERC20(taskArgs['tokenname'], taskArgs['tokenaddress'], taskArgs['multiplier'], taskArgs['tokendecimals']);
-  console.log("-- enabling token --")
-  for(let i = 0; i < 10; i++){
-    await sleep(1000);
-    console.log(`-- awaited ${i + 1} seconds --`)
+  let exchangeRate = hre.ethers.parseUnits("1", 'ether');
+  exchangeRate = Number(exchangeRate) * taskArgs['scaledexchangerate'];
+  let enabledAddress = await collection.wordsToken();
+  if(enabledAddress === taskArgs['tokenaddress']){
+    console.log('-- TOKEN ALREADY ENABLED --');
+    let currentExchangeRate = await collection.wordsExchangeRate();
+    if(currentExchangeRate  == BigInt(exchangeRate)){
+      console.log('-- TOKEN ALREADY ENABLED WITH SAME EXCHANGE RATE --');
+      return;
+    }
   }
-  let enabledTokens = await collection.getEnabledTokens();
-  console.log('enabled tokens', enabledTokens);
-  if(!enabledTokens.includes(taskArgs['paymenttoken'])){
+  console.log(`-- WORDS EXCHANGE RATE: ${exchangeRate} --`);
+  const tx = await collection.setWordsConfig(taskArgs['tokenaddress'], BigInt(exchangeRate));
+  console.log("-- enabling token --")
+  await tx.wait();
+  enabledAddress = await collection.wordsToken();
+  console.log('enabled token address', enabledAddress);
+  if(enabledAddress !== taskArgs['tokenaddress']){
     console.log('-- An error has occured while enabling the token');
     return;
   }
-  deploymentSummary.enabledTokens.push(taskArgs['tokenname'])
-  fs.outputJSONSync(path.join(__dirname, 'deployments', 'collections', `ImmutableCollection-v${taskArgs['deploymentversion']}-${taskArgs['deploymentname']}-${chain}-summary.json`), deploymentSummary);
+  if(!deploymentSummary.deploymentStatus.enabledTokens.includes("WORDS"))
+    deploymentSummary.deploymentStatus.enabledTokens.push("WORDS");
+  deploymentSummary.deploymentStatus.wordsAddress = taskArgs['tokenaddress'];
+  deploymentSummary.deploymentStatus.wordsExchangeRate = `1 : ${taskArgs['scaledexchangerate']} ether - (${exchangeRate} wei)`;
+  fs.outputJSONSync(path.join(deploymentsRoot, 'collections', `${contract}-v${taskArgs['deploymentversion']}-${taskArgs['deploymentname']}-${chain}-summary.json`), deploymentSummary);
 })
 
-//npx hardhat --network localhost mint-rw-character --deploymentname RandomWorlds-Season1 --deploymentversion 0.0.1 --modelname Abigail_Williams --paymenttoken ETH --recieveraddress 0xee6870759cbDdFb12EE3A4547C35FFB667717df4
+//npx hardhat --network localhost mint-rw-character --deploymentname RandomWorlds-Season_1 --deploymentversion 0.0.1 --modelname Abigail_Williams --paymenttoken ETH --recieveraddress 0xee6870759cbDdFb12EE3A4547C35FFB667717df4
+//npx hardhat --network sepolia mint-rw-character --deploymentname RandomWorlds-Season_1 --deploymentversion 0.0.1 --modelname Abigail_Williams --paymenttoken ETH --recieveraddress 0xee6870759cbDdFb12EE3A4547C35FFB667717df4 --ismutable true
 task('mint-rw-character', 'Mints a Character NFT for a RandomWorlds deployment using the specified token')
 .addParam('deploymentname') //split '-' --> RandomWorlds-Season1 <- col metadata en json
 .addParam('deploymentversion')
@@ -484,11 +475,8 @@ task('mint-rw-character', 'Mints a Character NFT for a RandomWorlds deployment u
     case("ETH"):
       console.log(`-- attempting to mint a RandomWorlds model (${params.model}) for ${modelData.weiPrice} ${params.token} --`);
       console.log(`-- current mints: ${totalMints} / next: ${nextMintId} --`);
-      await collection.etherMint(params.collector,params.model, {value: `${modelData.weiPrice}`});
-      for(let i=0; i<10; i++){
-        await sleep(1000);
-        console.log(`-- awaited ${i+1} seconds for tx --`);
-      }
+      const tx = await collection.etherMint(params.collector,params.model, {value: `${modelData.weiPrice}`});
+      await tx.wait();
       ownerOf = await collection.ownerOf(parseInt(nextMintId));
       console.log(`-- owner of Character #${nextMintId}: ${ownerOf}`);
       if(ownerOf !== params.collector)
